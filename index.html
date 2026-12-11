@@ -58,6 +58,7 @@
   }
   #gamePanel.is-paused .game-area::after { content:"⏸ Pause – weiter mit P"; }
   #gamePanel.is-paused .stock-side::after { content:"⏸"; }
+  #gamePanel.is-round-break .game-area::after { content:"Runde beendet – Zeit angehalten"; }
   .flying-pixel {
     position:absolute; width:var(--cell); height:var(--cell); border-radius:2px;
     z-index:6; box-shadow:0 1px 4px #17384a55; will-change:left,top;
@@ -378,11 +379,11 @@
     <div class="left-column">
     <div class="side-buttons">
       <div class="side-title">FaPi <small>(Falling Pixels)</small></div>
-      <button class="action secondary" id="changeImage">Bild wechseln</button>
-      <button class="action" id="restart">Neues Spiel</button>
+      <button class="action secondary" id="changeImage">(B)ild wechseln</button>
+      <button class="action" id="restart">(N)eues Spiel</button>
       <button class="action secondary" id="pauseBtn" type="button" aria-pressed="false">(P)ause</button>
       <button class="action secondary" id="helpBtn" type="button">Hilfe</button>
-      <div class="side-version">Version 1.14<br>(27.11.2026)</div>
+      <div class="side-version">Version 1.15<br>(11.12.2026)</div>
     </div>
 <div class="info-panel" id="infoPanel" hidden>
     <div class="rate-row">
@@ -439,6 +440,7 @@
         <li><b>Doppelklick</b> auf den Block oder die Taste <b>1, 2, 3</b> legt ihn auf den ersten freien Platz.</li>
         <li>Sind alle Plätze belegt, startet die nächste Runde mit einem Platz mehr.</li>
         <li>Mit dem Button <b>Pause</b> oder der Taste <b>P</b> hältst du das Spiel samt Zeit an; Bild und Vorrat werden solange abgedeckt.</li>
+        <li>Mit der Taste <b>B</b> wechselst du das <b>Bild</b>, mit der Taste <b>N</b> startest du ein <b>neues Spiel</b> (entspricht den Buttons „(B)ild wechseln“ und „(N)eues Spiel“).</li>
       </ul>
       <h3>Ziel</h3>
       <p>Räume das Bild so schnell und mit so vielen Punkten wie möglich ab, um in die Top 10 zu kommen (bei gleichen Punkten gewinnt die kürzere Zeit). Fällt der Punktestand wieder auf 0, ist das Spiel verloren: Game Over.</p>
@@ -650,6 +652,7 @@
   let slotLaunchReady = Array(COLORS.length).fill(false);
 
   let paused = false;
+  let roundBreak = false;   // true, solange das Rundenstartfenster Zeit und Anzeige anhält
   let pausedAt = null;      // performance.now() beim Start der Pause
   let resumeWaiters = [];   // wartende Spielschleifen, die beim Fortsetzen weiterlaufen
 
@@ -2807,6 +2810,8 @@ function pointsPerPixel() {
       selected=null;
       if (activeSlotCount < COLORS.length) {
         nextRoundPromptEl.hidden=false;
+        roundBreak=true;
+        setPaused(true);
         nextRoundBtn.focus();
         nextRoundBtn.textContent=`Nächste Runde starten · ${activeSlotCount+1} Ablagepositionen`;
         statusEl.textContent=`Alle ${activeSlotCount} Ablagepositionen sind belegt. Starte die nächste Runde, um einen weiteren Platz freizuschalten.`;
@@ -2975,6 +2980,7 @@ function pointsPerPixel() {
     ended=false;
     selected=null;
     nextRoundPromptEl.hidden=true;
+    setPaused(false);
     renderStock();
     renderSlots();
     renderLegend();
@@ -3048,13 +3054,17 @@ function pointsPerPixel() {
       resumeWaiters = [];
       waiters.forEach(resolve => resolve());
     }
+    if (!paused) roundBreak = false;
     gamePanel.classList.toggle("is-paused", paused);
-    pauseBtn.textContent = paused ? "Weiter (P)" : "(P)ause";
-    pauseBtn.setAttribute("aria-pressed", String(paused));
+    gamePanel.classList.toggle("is-round-break", paused && roundBreak);
+    const manualPause = paused && !roundBreak;
+    pauseBtn.textContent = manualPause ? "Weiter (P)" : "(P)ause";
+    pauseBtn.setAttribute("aria-pressed", String(manualPause));
     updateTimerDisplay();
   }
   function togglePause() {
-    if (!paused && (ended || gamePanel.hidden || !finalScoreEl.hidden || !nextRoundPromptEl.hidden)) return;
+    if (roundBreak || !nextRoundPromptEl.hidden) return;
+    if (!paused && (ended || gamePanel.hidden || !finalScoreEl.hidden)) return;
     setPaused(!paused);
     statusEl.textContent = paused
       ? "Pause – Bild und Vorrat sind ausgeblendet. Drücke P oder „Weiter“, um fortzufahren."
@@ -3069,6 +3079,14 @@ function pointsPerPixel() {
     if (!imageChooser.hidden || !helpOverlay.hidden || !adminOverlayEl.hidden) return;
     event.preventDefault();
     togglePause();
+  });
+
+  // Tooltip: Farbname des Pixels unter der Maus (nicht während der Pause)
+  boardEl.addEventListener("mouseover", event => {
+    const px = event.target.closest?.(".pixel");
+    if (!px || !boardEl.contains(px)) return;
+    const id = paused ? null : cells[Number(px.dataset.index)];
+    px.title = id && byId[id] ? byId[id].name : "";
   });
 
   document.getElementById("restart").addEventListener("click",guardedNewGame);
@@ -3098,7 +3116,7 @@ function pointsPerPixel() {
     const target = event.target;
     const tagName = target && target.tagName ? target.tagName.toUpperCase() : "";
     if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(tagName)) return;
-    if (finalScoreEl.hidden || !imageChooser.hidden || !helpOverlay.hidden) return;
+    if (!imageChooser.hidden || !helpOverlay.hidden || !adminOverlayEl.hidden) return;
     event.preventDefault();
     if (key === "n") guardedNewGame(); else guardedImageChooser();
   });
